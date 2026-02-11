@@ -32,6 +32,25 @@ local pluginState = {
 	mcpWaitStartTime = nil,
 }
 
+local LOG_MAX_ENTRIES = 200
+local LOG_CATEGORIES = {
+	CONNECTION = { color = Color3.fromRGB(59, 130, 246),  label = "CONN" },
+	POLL       = { color = Color3.fromRGB(107, 114, 128), label = "POLL" },
+	REQUEST    = { color = Color3.fromRGB(6, 182, 212),   label = "REQ"  },
+	RESPONSE   = { color = Color3.fromRGB(34, 197, 94),   label = "RESP" },
+	ERROR      = { color = Color3.fromRGB(239, 68, 68),   label = "ERR"  },
+	WARN       = { color = Color3.fromRGB(245, 158, 11),  label = "WARN" },
+}
+local logState = {
+	entries = {},
+	entryCount = 0,
+	isCollapsed = false,
+	pollCounter = 0,
+}
+local addLog -- forward declaration
+local logScrollFrame -- forward declaration for auto-scroll
+local logCountLabel -- forward declaration for count update
+
 local screenGui = plugin:CreateDockWidgetPluginGuiAsync(
 	"MCPServerInterface",
 	DockWidgetPluginGuiInfo.new(Enum.InitialDockState.Float, false, false, 400, 500, 350, 450)
@@ -145,8 +164,8 @@ contentFrame.BackgroundTransparency = 1
 contentFrame.BorderSizePixel = 0
 contentFrame.ScrollBarThickness = 6
 contentFrame.ScrollBarImageColor3 = Color3.fromRGB(99, 102, 241)
-contentFrame.CanvasSize = UDim2.new(0, 0, 0, 243)
-contentFrame.AutomaticCanvasSize = Enum.AutomaticSize.None
+contentFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+contentFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
 contentFrame.Parent = mainFrame
 
 local contentLayout = Instance.new("UIListLayout")
@@ -357,7 +376,229 @@ local connectCorner = Instance.new("UICorner")
 connectCorner.CornerRadius = UDim.new(0, 12)
 connectCorner.Parent = connectButton
 
+-- ========== ACTIVITY LOG SECTION ==========
+local logSection = Instance.new("Frame")
+logSection.Size = UDim2.new(1, 0, 0, 230)
+logSection.BackgroundColor3 = Color3.fromRGB(31, 41, 55)
+logSection.BorderSizePixel = 0
+logSection.LayoutOrder = 4
+logSection.Parent = contentFrame
 
+local logSectionCorner = Instance.new("UICorner")
+logSectionCorner.CornerRadius = UDim.new(0, 8)
+logSectionCorner.Parent = logSection
+
+local logSectionPadding = Instance.new("UIPadding")
+logSectionPadding.PaddingLeft = UDim.new(0, 15)
+logSectionPadding.PaddingRight = UDim.new(0, 15)
+logSectionPadding.PaddingTop = UDim.new(0, 10)
+logSectionPadding.PaddingBottom = UDim.new(0, 10)
+logSectionPadding.Parent = logSection
+
+-- Header bar
+local logHeaderBar = Instance.new("Frame")
+logHeaderBar.Size = UDim2.new(1, 0, 0, 28)
+logHeaderBar.BackgroundTransparency = 1
+logHeaderBar.Parent = logSection
+
+local collapseButton = Instance.new("TextButton")
+collapseButton.Size = UDim2.new(0, 20, 0, 20)
+collapseButton.Position = UDim2.new(0, 0, 0, 4)
+collapseButton.BackgroundTransparency = 1
+collapseButton.Text = "v"
+collapseButton.TextColor3 = Color3.fromRGB(156, 163, 175)
+collapseButton.TextSize = 14
+collapseButton.Font = Enum.Font.RobotoMono
+collapseButton.Parent = logHeaderBar
+
+local logTitleLabel = Instance.new("TextLabel")
+logTitleLabel.Size = UDim2.new(0, 90, 0, 28)
+logTitleLabel.Position = UDim2.new(0, 26, 0, 0)
+logTitleLabel.BackgroundTransparency = 1
+logTitleLabel.Text = "Activity Log"
+logTitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+logTitleLabel.TextSize = 14
+logTitleLabel.Font = Enum.Font.Jura
+logTitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+logTitleLabel.Parent = logHeaderBar
+
+logCountLabel = Instance.new("TextLabel")
+logCountLabel.Size = UDim2.new(0, 40, 0, 28)
+logCountLabel.Position = UDim2.new(0, 118, 0, 0)
+logCountLabel.BackgroundTransparency = 1
+logCountLabel.Text = "(0)"
+logCountLabel.TextColor3 = Color3.fromRGB(156, 163, 175)
+logCountLabel.TextSize = 11
+logCountLabel.Font = Enum.Font.Jura
+logCountLabel.TextXAlignment = Enum.TextXAlignment.Left
+logCountLabel.Parent = logHeaderBar
+
+local logButtonsFrame = Instance.new("Frame")
+logButtonsFrame.Size = UDim2.new(0, 84, 0, 24)
+logButtonsFrame.Position = UDim2.new(1, -84, 0, 2)
+logButtonsFrame.BackgroundTransparency = 1
+logButtonsFrame.Parent = logHeaderBar
+
+local logButtonsLayout = Instance.new("UIListLayout")
+logButtonsLayout.FillDirection = Enum.FillDirection.Horizontal
+logButtonsLayout.Padding = UDim.new(0, 6)
+logButtonsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+logButtonsLayout.Parent = logButtonsFrame
+
+local function createLogButton(text, textColor, order)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0, 24, 0, 24)
+	btn.BackgroundColor3 = Color3.fromRGB(55, 65, 81)
+	btn.BorderSizePixel = 0
+	btn.Text = text
+	btn.TextColor3 = textColor
+	btn.TextSize = 12
+	btn.Font = Enum.Font.RobotoMono
+	btn.LayoutOrder = order
+	btn.Parent = logButtonsFrame
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 4)
+	corner.Parent = btn
+	return btn
+end
+
+local clearButton = createLogButton("X", Color3.fromRGB(239, 68, 68), 1)
+local copyButton = createLogButton("C", Color3.fromRGB(156, 163, 175), 2)
+local exportButton = createLogButton("E", Color3.fromRGB(156, 163, 175), 3)
+
+-- Log body
+local logBodyFrame = Instance.new("Frame")
+logBodyFrame.Size = UDim2.new(1, 0, 0, 180)
+logBodyFrame.Position = UDim2.new(0, 0, 0, 32)
+logBodyFrame.BackgroundTransparency = 1
+logBodyFrame.Parent = logSection
+
+logScrollFrame = Instance.new("ScrollingFrame")
+logScrollFrame.Size = UDim2.new(1, 0, 1, 0)
+logScrollFrame.BackgroundColor3 = Color3.fromRGB(17, 24, 39)
+logScrollFrame.BorderSizePixel = 0
+logScrollFrame.ScrollBarThickness = 4
+logScrollFrame.ScrollBarImageColor3 = Color3.fromRGB(99, 102, 241)
+logScrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+logScrollFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+logScrollFrame.Parent = logBodyFrame
+
+local logScrollCorner = Instance.new("UICorner")
+logScrollCorner.CornerRadius = UDim.new(0, 4)
+logScrollCorner.Parent = logScrollFrame
+
+local logListLayout = Instance.new("UIListLayout")
+logListLayout.Padding = UDim.new(0, 1)
+logListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+logListLayout.Parent = logScrollFrame
+
+local logScrollPadding = Instance.new("UIPadding")
+logScrollPadding.PaddingLeft = UDim.new(0, 4)
+logScrollPadding.PaddingRight = UDim.new(0, 4)
+logScrollPadding.PaddingTop = UDim.new(0, 2)
+logScrollPadding.PaddingBottom = UDim.new(0, 2)
+logScrollPadding.Parent = logScrollFrame
+
+-- ========== addLog FUNCTION ==========
+addLog = function(category, message)
+	-- Throttle POLL: only every 10 cycles
+	if category == "POLL" then
+		logState.pollCounter += 1
+		if logState.pollCounter % 10 ~= 1 then return end
+	end
+
+	local catInfo = LOG_CATEGORIES[category]
+	if not catInfo then return end
+
+	local timestamp = os.date("%H:%M:%S")
+	logState.entryCount += 1
+
+	local entry = Instance.new("TextLabel")
+	entry.Size = UDim2.new(1, 0, 0, 14)
+	entry.BackgroundTransparency = 1
+	entry.Text = "[" .. timestamp .. "] [" .. catInfo.label .. "] " .. message
+	entry.TextColor3 = catInfo.color
+	entry.TextSize = 10
+	entry.Font = Enum.Font.RobotoMono
+	entry.TextXAlignment = Enum.TextXAlignment.Left
+	entry.TextTruncate = Enum.TextTruncate.AtEnd
+	entry.LayoutOrder = logState.entryCount
+	entry.Parent = logScrollFrame
+
+	table.insert(logState.entries, { timestamp = timestamp, category = category, message = message, frame = entry })
+
+	-- Purge oldest entries beyond limit
+	while #logState.entries > LOG_MAX_ENTRIES do
+		local oldest = table.remove(logState.entries, 1)
+		if oldest.frame and oldest.frame.Parent then oldest.frame:Destroy() end
+	end
+
+	logCountLabel.Text = "(" .. #logState.entries .. ")"
+
+	-- Auto-scroll to bottom
+	task.defer(function()
+		if logScrollFrame and logScrollFrame.Parent then
+			logScrollFrame.CanvasPosition = Vector2.new(0, math.max(0, logScrollFrame.AbsoluteCanvasSize.Y - logScrollFrame.AbsoluteSize.Y))
+		end
+	end)
+end
+
+-- ========== LOG BUTTON HANDLERS ==========
+
+-- Clear button
+clearButton.Activated:Connect(function()
+	for _, e in ipairs(logState.entries) do
+		if e.frame and e.frame.Parent then e.frame:Destroy() end
+	end
+	logState.entries = {}
+	logState.entryCount = 0
+	logState.pollCounter = 0
+	logCountLabel.Text = "(0)"
+end)
+
+-- Copy button: print to Output for easy copy
+copyButton.Activated:Connect(function()
+	local lines = {}
+	for _, e in ipairs(logState.entries) do
+		local catInfo = LOG_CATEGORIES[e.category]
+		local label = catInfo and catInfo.label or e.category
+		table.insert(lines, "[" .. e.timestamp .. "] [" .. label .. "] " .. e.message)
+	end
+	local text = table.concat(lines, "\n")
+	print("=== MCP Activity Log ===\n" .. text .. "\n=== End Log ===")
+	pcall(function()
+		plugin:SetSetting("MCPLogExport", text)
+	end)
+	addLog("CONNECTION", "Log copied to Output (" .. #logState.entries .. " entries)")
+end)
+
+-- Export button: create StringValue in ServerStorage
+exportButton.Activated:Connect(function()
+	local lines = {}
+	for _, e in ipairs(logState.entries) do
+		local catInfo = LOG_CATEGORIES[e.category]
+		local label = catInfo and catInfo.label or e.category
+		table.insert(lines, "[" .. e.timestamp .. "] [" .. label .. "] " .. e.message)
+	end
+	local text = table.concat(lines, "\n")
+	local ss = game:GetService("ServerStorage")
+	local existing = ss:FindFirstChild("MCPActivityLog")
+	if existing then existing:Destroy() end
+	local sv = Instance.new("StringValue")
+	sv.Name = "MCPActivityLog"
+	sv.Value = text
+	sv.Parent = ss
+	addLog("CONNECTION", "Log exported to ServerStorage.MCPActivityLog (" .. #logState.entries .. " entries)")
+end)
+
+-- Collapse button
+collapseButton.Activated:Connect(function()
+	logState.isCollapsed = not logState.isCollapsed
+	logBodyFrame.Visible = not logState.isCollapsed
+	collapseButton.Text = logState.isCollapsed and ">" or "v"
+	logSection.Size = logState.isCollapsed and UDim2.new(1, 0, 0, 38) or UDim2.new(1, 0, 0, 230)
+end)
+-- ========== END ACTIVITY LOG ==========
 
 local TweenService = game:GetService("TweenService")
 local buttonHover = false
@@ -588,6 +829,7 @@ local function longPollLoop()
 				pluginState.mcpWaitStartTime = nil
 				troubleshootLabel.Visible = false
 				stopPulseAnimation()
+				addLog("CONNECTION", "Connected - Long Poll active")
 			elseif not mcpConnected then
 				statusLabel.Text = "Waiting for MCP server"
 				statusLabel.TextColor3 = Color3.fromRGB(245, 158, 11)
@@ -606,17 +848,26 @@ local function longPollLoop()
 				local elapsed = tick() - (pluginState.mcpWaitStartTime or tick())
 				troubleshootLabel.Visible = elapsed > 8
 				startPulseAnimation()
+				addLog("POLL", "HTTP OK, waiting for MCP...")
 				-- MCP not connected: wait 1s before next poll
 				task.wait(1)
 			end
 
 			if data.request and mcpConnected then
+				addLog("REQUEST", "Received: " .. tostring(data.request.endpoint))
+				local reqStartTime = tick()
 				local response = processRequest(data.request)
 				sendResponse(data.requestId, response)
+				local reqMs = math.floor((tick() - reqStartTime) * 1000)
+				addLog("RESPONSE", tostring(data.request.endpoint) .. " completed in " .. reqMs .. "ms")
 			end
 			-- If no request (long-poll timeout), loop immediately to re-poll
 		elseif pluginState.isActive then
 			pluginState.consecutiveFailures = pluginState.consecutiveFailures + 1
+
+			if pluginState.consecutiveFailures == 1 then
+				addLog("WARN", "Connection lost, retrying...")
+			end
 
 			if pluginState.consecutiveFailures > 1 then
 				pluginState.currentRetryDelay =
@@ -640,6 +891,7 @@ local function longPollLoop()
 				pluginState.mcpWaitStartTime = nil
 				troubleshootLabel.Visible = false
 				stopPulseAnimation()
+				addLog("ERROR", "Server unavailable after " .. pluginState.consecutiveFailures .. " failures")
 			elseif pluginState.consecutiveFailures > 5 then
 				local waitTime = math.ceil(pluginState.currentRetryDelay)
 				statusLabel.Text = "Retrying (" .. waitTime .. "s)"
@@ -684,7 +936,7 @@ local function longPollLoop()
 end
 
 sendResponse = function(requestId, responseData)
-	pcall(function()
+	local ok, err = pcall(function()
 		HttpService:RequestAsync({
 			Url = pluginState.serverUrl .. "/response",
 			Method = "POST",
@@ -697,6 +949,9 @@ sendResponse = function(requestId, responseData)
 			}),
 		})
 	end)
+	if not ok then
+		addLog("ERROR", "Failed to send response: " .. tostring(err))
+	end
 end
 
 processRequest = function(request)
@@ -811,6 +1066,7 @@ processRequest = function(request)
 	elseif endpoint == "/api/mass-reparent" then
 		return handlers.massReparent(data)
 	else
+		addLog("WARN", "Unknown endpoint: " .. tostring(endpoint))
 		return { error = "Unknown endpoint: " .. tostring(endpoint) }
 	end
 end
@@ -3643,6 +3899,8 @@ local function activatePlugin()
 	screenGui.Enabled = true
 	updateUIState()
 
+	addLog("CONNECTION", "Connecting to " .. pluginState.serverUrl)
+
 	pcall(function()
 		HttpService:RequestAsync({
 			Url = pluginState.serverUrl .. "/ready",
@@ -3657,6 +3915,8 @@ local function activatePlugin()
 		})
 	end)
 
+	addLog("CONNECTION", "Sent /ready to server")
+
 	-- Start long-poll loop in a separate coroutine
 	if not pluginState.pollThread then
 		pluginState.pollThread = task.spawn(longPollLoop)
@@ -3664,6 +3924,7 @@ local function activatePlugin()
 end
 
 local function deactivatePlugin()
+	addLog("CONNECTION", "Disconnecting...")
 	pluginState.isActive = false
 	updateUIState()
 
@@ -3690,6 +3951,7 @@ local function deactivatePlugin()
 
 	pluginState.consecutiveFailures = 0
 	pluginState.currentRetryDelay = 0.5
+	addLog("CONNECTION", "Disconnected")
 end
 
 connectButton.Activated:Connect(function()
