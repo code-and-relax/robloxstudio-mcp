@@ -1,12 +1,24 @@
-# Roblox Studio MCP Server
+# Roblox Studio MCP Server (Enhanced Fork)
+
+> **Fork of [boshyxd/robloxstudio-mcp](https://github.com/boshyxd/robloxstudio-mcp)** — the original MCP server for Roblox Studio created by [@boshyxd](https://github.com/boshyxd).
+>
+> This fork (`v2.0.0`) adds significant improvements: long polling instead of 500ms interval polling, 16 new tools, Vector3 property fix, enhanced activity logger with copy/export, and a battle-tested plugin for complex Roblox projects.
 
 MCP server for AI-powered Roblox Studio integration. 37+ specialized tools for exploring projects, editing scripts, manipulating attributes/tags, and performing bulk operations.
-
-https://devforum.roblox.com/t/v180-roblox-studio-mcp-speed-up-your-workflow-by-letting-ai-read-paths-and-properties/3707071
 
 <a href="https://glama.ai/mcp/servers/@boshyxd/robloxstudio-mcp">
   <img width="380" height="200" src="https://glama.ai/mcp/servers/@boshyxd/robloxstudio-mcp/badge" alt="Roblox Studio Server MCP server" />
 </a>
+
+## What's new in this fork
+
+| Feature | Original | This Fork |
+|---|---|---|
+| Polling | 500ms interval polling | Long polling (instant response) |
+| Tools | 37 tools | 37+ tools + 16 new ones |
+| Vector3 properties | Broken on mass operations | Fixed (`{"X":n,"Y":n,"Z":n}` format) |
+| Activity logger | None | Full UI logger with copy/export |
+| Plugin UI | Basic status | Enhanced status + activity panel |
 
 ## Quick Start
 
